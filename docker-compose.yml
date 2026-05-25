@@ -1,0 +1,16 @@
+# Prefer running from ~/docker/compose/mediacenter-pwa — see deploy/mediacenter-pwa/README.md
+services:
+  mediacenter-pwa:
+    build: .
+    image: mediacenter-pwa:latest
+    container_name: mediacenter-pwa
+    ports:
+      - "8888:8888"
+    volumes:
+      - mediacenter_data:/data
+    environment:
+      DB_PATH: /data/mediacenter.db
+    restart: unless-stopped
+
+volumes:
+  mediacenter_data:

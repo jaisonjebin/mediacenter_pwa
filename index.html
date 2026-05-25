@@ -1,0 +1,2023 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Media Center">
+<meta name="theme-color" content="#080A0F">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Media Center</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  /* ── RESET & TOKENS ─────────────────────────────────────────────────── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:         #080A0F;
+    --surface:    #10141F;
+    --surface2:   #171D2E;
+    --border:     #1E2538;
+    --accent:     #388FC9;
+    --accent2:    #4AABF0;
+    --on-surface: #CDD6F4;
+    --muted:      #4A5268;
+    --danger:     #FF5252;
+    --safe-top:   env(safe-area-inset-top, 0px);
+    --safe-bot:   env(safe-area-inset-bottom, 0px);
+    --safe-left:  env(safe-area-inset-left, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+    font-family: 'Outfit', sans-serif;
+  }
+
+  html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--on-surface); }
+
+  /* ── SCREENS ───────────────────────────────────────────────────────── */
+  .screen {
+    position: fixed; inset: 0;
+    display: none; flex-direction: column;
+    background: var(--bg);
+    padding-top: var(--safe-top);
+    padding-bottom: var(--safe-bot);
+    padding-left: var(--safe-left);
+    padding-right: var(--safe-right);
+  }
+  .screen.active { display: flex; }
+
+  /* ── AUTH SCREEN ───────────────────────────────────────────────────── */
+  #auth-screen {
+    justify-content: center;
+    overflow: hidden;
+    background: transparent;
+  }
+
+  /* Angled poster mosaic (5 per row, like reference) */
+  .poster-bg {
+    position: absolute;
+    inset: -28%;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    grid-auto-rows: max-content;
+    align-items: start;
+    justify-items: stretch;
+    gap: 5px;
+    transform: rotate(-11deg);
+    transform-origin: center center;
+    pointer-events: none;
+    z-index: 0;
+  }
+  /* ::before reserves 2:3 row height so cells don't stack on top of each other */
+  .poster-cell {
+    position: relative;
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--surface);
+    min-width: 0;
+    width: 100%;
+    align-self: start;
+  }
+  .poster-cell::before {
+    content: '';
+    display: block;
+    padding-bottom: 150%;
+  }
+  .poster-cell img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  /* Light vignette so PIN stays readable over mosaic */
+  .poster-vignette {
+    position: absolute; inset: 0; z-index: 1;
+    background: linear-gradient(
+      to bottom,
+      rgba(8,10,15,0.10) 0%,
+      rgba(8,10,15,0.20) 50%,
+      rgba(8,10,15,0.40) 100%
+    );
+    pointer-events: none;
+  }
+
+  /* Auth overlay — full screen, transparent */
+  .auth-sheet {
+    position: absolute; inset: 0; z-index: 2;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    padding: 28px;
+    gap: 0;
+    background: transparent;
+  }
+
+  .auth-badge {
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 14px;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.10);
+    border-radius: 30px;
+    margin-bottom: 18px;
+  }
+  .auth-badge img { width: 14px; height: 14px; opacity: 0.5; }
+  .auth-badge span {
+    font-size: 10px; font-weight: 700;
+    letter-spacing: 2px; color: rgba(255,255,255,0.38);
+  }
+
+  .auth-title {
+    font-size: 26px; font-weight: 800;
+    letter-spacing: -0.5px; color: #fff;
+    margin-bottom: 5px;
+    text-shadow: 0 2px 12px rgba(0,0,0,0.6);
+  }
+  .auth-subtitle {
+    font-size: 13px; color: rgb(255, 255, 255);
+    margin-bottom: 28px; text-align: center;
+    text-shadow: 0 1px 8px rgba(0,0,0,0.5);
+  }
+
+  /* PIN dots */
+  .pin-dots {
+    display: flex; gap: 20px; margin-bottom: 8px;
+    transition: transform 0.05s;
+  }
+  .pin-dots.shake {
+    animation: shake 0.4s ease;
+  }
+  @keyframes shake {
+    0%,100% { transform: translateX(0); }
+    15%     { transform: translateX(-10px); }
+    35%     { transform: translateX(10px); }
+    55%     { transform: translateX(-8px); }
+    75%     { transform: translateX(8px); }
+  }
+  .dot {
+    width: 14px; height: 14px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,0.25);
+    background: transparent;
+    transition: all 0.15s ease;
+  }
+  .dot.filled {
+    background: #fff;
+    border-color: #fff;
+    transform: scale(1.1);
+  }
+
+  .pin-error {
+    font-size: 12px; color: var(--danger);
+    height: 18px; margin-bottom: 18px;
+    text-align: center;
+    transition: opacity 0.2s;
+  }
+  .pin-error:empty { opacity: 0; }
+
+  /* PIN pad */
+  .pin-pad {
+    display: grid;
+    grid-template-columns: repeat(3, 72px);
+    grid-template-rows: repeat(4, 64px);
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .pin-key {
+    width: 72px; height: 64px; border-radius: 50%;
+    background: rgba(255,255,255,0.20);
+    border: 1px solid rgba(255,255,255,0.08);
+    color: #fff; font-size: 24px; font-weight: 300;
+    font-family: 'Outfit', sans-serif;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: background 0.12s, transform 0.08s;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+  .pin-key:active { background: rgba(255,255,255,0.14); transform: scale(0.93); }
+  .pin-key.empty { background: transparent; border: none; pointer-events: none; }
+  .pin-key.del { background: transparent; border: none; font-size: 20px; color: rgba(255,255,255,0.30); }
+  .pin-key.del:active { background: rgba(255,255,255,0.06); }
+
+  /* ── HOME SCREEN ───────────────────────────────────────────────────── */
+  #home-screen { background: var(--bg); }
+
+  .topbar {
+    display: flex; align-items: center;
+    padding: 14px 18px 10px;
+    gap: 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    flex-shrink: 0;
+  }
+  .topbar-menu {
+    width: 36px; height: 36px;
+    border-radius: 10px;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; flex-shrink: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .topbar-menu svg { width: 18px; height: 18px; stroke: var(--muted); }
+  .topbar-title { font-size: 18px; font-weight: 800; color: #fff; flex: 1; }
+  .server-pill {
+    display: flex; align-items: center; gap: 6px;
+    padding: 4px 10px;
+    background: rgba(56,143,201,0.10);
+    border: 1px solid rgba(56,143,201,0.20);
+    border-radius: 20px;
+    font-size: 11px; color: var(--accent);
+    font-family: 'JetBrains Mono', monospace;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    max-width: 140px;
+  }
+
+  /* Service grid */
+  .service-grid {
+    flex: 1; overflow-y: auto;
+    padding: 14px 14px 20px;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    grid-auto-rows: max-content;
+    align-items: start;
+    justify-items: stretch;
+    gap: 12px;
+    align-content: start;
+    -webkit-overflow-scrolling: touch;
+  }
+  @media (min-width: 600px) {
+    .service-grid { grid-template-columns: repeat(3, 1fr); }
+  }
+  @media (min-width: 900px) {
+    .service-grid { grid-template-columns: repeat(4, 1fr); }
+  }
+
+  /* Service card — ::before reserves height (children are all position:absolute) */
+  .service-card {
+    border-radius: 22px;
+    position: relative;
+    /*overflow: hidden;*/
+    cursor: pointer;
+    width: 100%;
+    align-self: start;
+    min-width: 0;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 0.12s, box-shadow 0.12s;
+    user-select: none;
+  }
+  .service-card::before {
+    content: '';
+    display: block;
+    padding-bottom: 100%;
+  }
+  .service-card:active { transform: scale(0.95); }
+
+  .card-bg {
+    position: absolute; inset: 0;
+    border-radius: 22px;
+  }
+  .card-deco1, .card-deco2 {
+    position: absolute;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.10);
+  }
+  .card-deco1 { width: 110px; height: 110px; top: -20px; right: -20px; }
+  .card-deco2 { width: 72px; height: 72px; top: 8px; right: -10px; background: rgba(255,255,255,0.07); }
+
+  .card-logo-wrap {
+    position: absolute;
+    top: 14px; right: 12px;
+    width: 54px; height: 54px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.12);
+    display: flex; align-items: center; justify-content: center;
+    padding: 10px;
+  }
+  .card-logo-wrap img { width: 100%; height: 100%; object-fit: contain; }
+
+  .card-info {
+    position: absolute;
+    left: 14px; right: 14px; bottom: 14px;
+  }
+  .card-name {
+    font-size: 17px; font-weight: 800;
+    color: #fff; letter-spacing: -0.3px;
+    line-height: 1.1;
+  }
+  .card-tagline {
+    font-size: 10px; font-weight: 500;
+    color: rgba(255,255,255,0.60);
+    margin-top: 3px;
+  }
+  .card-port {
+    display: inline-block;
+    margin-top: 8px;
+    padding: 2px 7px;
+    background: rgba(0,0,0,0.22);
+    border-radius: 5px;
+    font-size: 10px; color: rgba(255,255,255,0.65);
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  /* ── SIDEBAR ───────────────────────────────────────────────────────── */
+  .sidebar-overlay {
+    position: fixed; inset: 0; z-index: 100;
+    background: rgba(0,0,0,0.65);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    display: none; opacity: 0;
+    transition: opacity 0.25s;
+  }
+  .sidebar-overlay.open { display: block; }
+  .sidebar-overlay.visible { opacity: 1; }
+
+  .sidebar {
+    position: absolute;
+    top: 0; left: 0; bottom: 0;
+    width: min(280px, 80vw);
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    padding-top: var(--safe-top);
+    padding-bottom: var(--safe-bot);
+    transform: translateX(-100%);
+    transition: transform 0.28s cubic-bezier(0.4,0,0.2,1);
+  }
+  .sidebar-overlay.slide-in .sidebar { transform: translateX(0); }
+
+  .sidebar-header {
+    padding: 28px 22px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .sidebar-icon-wrap {
+    width: 48px; height: 48px;
+    border-radius: 14px;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.10);
+    display: flex; align-items: center; justify-content: center;
+    margin-bottom: 14px;
+    padding: 10px;
+  }
+  .sidebar-icon-wrap img { width: 100%; height: 100%; object-fit: contain; }
+  .sidebar-app-name { font-size: 18px; font-weight: 800; color: #fff; }
+  .sidebar-app-sub  { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+  .sidebar-nav { flex: 1; padding: 10px 10px; }
+  .nav-item {
+    display: flex; align-items: center; gap: 12px;
+    padding: 13px 14px;
+    border-radius: 12px;
+    cursor: pointer;
+    color: var(--on-surface);
+    font-size: 15px; font-weight: 500;
+    -webkit-tap-highlight-color: transparent;
+    transition: background 0.12s;
+  }
+  .nav-item:active, .nav-item:hover { background: rgba(255,255,255,0.06); }
+  .nav-item svg { width: 20px; height: 20px; stroke: var(--muted); flex-shrink: 0; }
+
+  .sidebar-footer {
+    padding: 14px 22px;
+    border-top: 1px solid var(--border);
+    font-size: 11px; color: var(--muted);
+  }
+
+  /* ── WEBVIEW SCREEN ────────────────────────────────────────────────── */
+  #webview-screen {
+    background: #000;
+  }
+
+  .webview-bar {
+    display: flex; align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .wv-close {
+    width: 34px; height: 34px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.06);
+    border: none; color: var(--muted);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; flex-shrink: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .wv-close svg { width: 16px; height: 16px; stroke: currentColor; }
+  .wv-title-wrap { flex: 1; min-width: 0; }
+  .wv-service-row { display: flex; align-items: center; gap: 7px; }
+  .wv-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    flex-shrink: 0;
+    box-shadow: 0 0 6px currentColor;
+  }
+  .wv-service-name { font-size: 15px; font-weight: 700; color: #fff; }
+  .wv-url {
+    font-size: 10px; color: var(--muted);
+    font-family: 'JetBrains Mono', monospace;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    margin-top: 1px;
+  }
+  .wv-progress {
+    height: 2px; background: transparent;
+    position: absolute; top: 0; left: 0; right: 0;
+    overflow: hidden;
+  }
+  .wv-progress-bar {
+    height: 100%;
+    width: 0%; transition: width 0.3s;
+  }
+
+  /* iframe container */
+  .iframe-wrap {
+    flex: 1; position: relative;
+    overflow: hidden;
+  }
+  #service-frame {
+    width: 100%; height: 100%;
+    border: none;
+  }
+
+  /* Bottom toolbar */
+  .wv-toolbar {
+    display: flex;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    flex-shrink: 0;
+    padding-bottom: var(--safe-bot);
+  }
+  .wv-btn {
+    flex: 1;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    padding: 10px 0;
+    cursor: pointer; border: none;
+    background: transparent;
+    color: var(--muted);
+    -webkit-tap-highlight-color: transparent;
+    transition: color 0.12s;
+    gap: 3px;
+  }
+  .wv-btn:active { opacity: 0.6; }
+  .wv-btn.active-color { color: var(--accent); }
+  .wv-btn svg { width: 20px; height: 20px; stroke: currentColor; }
+  .wv-btn span { font-size: 9px; letter-spacing: 0.2px; }
+  .wv-btn:disabled { opacity: 0.25; cursor: default; }
+
+  /* ── SETTINGS SCREEN ───────────────────────────────────────────────── */
+  #settings-screen, #pin-screen { background: var(--bg); }
+
+  .settings-header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 14px 18px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .back-btn {
+    width: 34px; height: 34px; border-radius: 50%;
+    background: rgba(255,255,255,0.06);
+    border: none; color: var(--muted);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .back-btn svg { width: 16px; height: 16px; stroke: currentColor; }
+  .settings-title { flex: 1; font-size: 17px; font-weight: 700; color: #fff; }
+  .save-btn {
+    padding: 6px 16px; border-radius: 20px;
+    background: var(--accent); border: none;
+    color: #fff; font-size: 14px; font-weight: 700;
+    cursor: pointer; font-family: 'Outfit', sans-serif;
+    -webkit-tap-highlight-color: transparent;
+    transition: opacity 0.2s;
+  }
+  .save-btn:active { opacity: 0.75; }
+  .saved-label { font-size: 13px; color: #4ade80; display: none; }
+
+  .settings-body {
+    flex: 1; overflow-y: auto;
+    padding: 20px 16px 40px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .section-label {
+    font-size: 10px; font-weight: 700;
+    letter-spacing: 1.5px; color: var(--muted);
+    padding: 0 4px 10px;
+    text-transform: uppercase;
+  }
+  .settings-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    overflow: hidden;
+    margin-bottom: 28px;
+  }
+  .settings-row {
+    display: flex; align-items: center;
+    padding: 14px 16px; gap: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .settings-row:last-child { border-bottom: none; }
+  .settings-row-icon {
+    width: 22px; height: 22px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .settings-row-icon img { width: 22px; height: 22px; object-fit: contain; }
+  .settings-row-icon svg { width: 18px; height: 18px; stroke: rgba(255,255,255,0.4); }
+  .settings-row-content { flex: 1; min-width: 0; }
+  .settings-row-label { font-size: 11px; color: var(--muted); letter-spacing: 0.3px; margin-bottom: 4px; }
+  .settings-row input {
+    width: 100%; background: transparent; border: none;
+    font-size: 15px; color: var(--on-surface);
+    font-family: 'Outfit', sans-serif;
+    outline: none;
+  }
+  .settings-row input::placeholder { color: var(--muted); }
+  .settings-row-action {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 16px; cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .settings-row-action:active { background: rgba(255,255,255,0.04); }
+  .settings-row-action-label { font-size: 15px; font-weight: 600; color: var(--on-surface); }
+  .settings-row-action-hint { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .settings-row-action svg { width: 18px; height: 18px; stroke: var(--muted); flex-shrink: 0; }
+
+  .topbar-add {
+    width: 36px; height: 36px;
+    border-radius: 10px;
+    background: rgba(56,143,201,0.15);
+    border: 1px solid rgba(56,143,201,0.35);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; flex-shrink: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .topbar-add svg { width: 18px; height: 18px; stroke: var(--accent2); }
+  .topbar-add:active { opacity: 0.7; }
+
+  #services-screen, #service-form-screen { background: var(--bg); }
+
+  .services-toolbar {
+    display: flex; gap: 10px;
+    padding: 0 4px 16px;
+  }
+  .btn-primary {
+    flex: 1;
+    padding: 12px 16px;
+    border-radius: 12px;
+    background: var(--accent);
+    border: none;
+    color: #fff;
+    font-size: 14px; font-weight: 700;
+    font-family: 'Outfit', sans-serif;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .btn-primary:active { opacity: 0.8; }
+
+  .svc-list-item {
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .svc-list-item:last-child { border-bottom: none; }
+  .svc-list-logo {
+    width: 40px; height: 40px; border-radius: 10px;
+    background: rgba(255,255,255,0.06);
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden; flex-shrink: 0;
+  }
+  .svc-list-logo img { width: 28px; height: 28px; object-fit: contain; }
+  .svc-list-info { flex: 1; min-width: 0; }
+  .svc-list-name { font-size: 15px; font-weight: 700; color: #fff; }
+  .svc-list-meta {
+    font-size: 11px; color: var(--muted); margin-top: 2px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .svc-swatch {
+    width: 14px; height: 14px; border-radius: 4px;
+    display: inline-block; vertical-align: middle; margin-right: 4px;
+  }
+  .svc-list-actions { display: flex; gap: 6px; flex-shrink: 0; }
+  .icon-btn {
+    width: 34px; height: 34px; border-radius: 8px;
+    border: 1px solid var(--border);
+    background: rgba(255,255,255,0.04);
+    color: var(--muted);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .icon-btn svg { width: 16px; height: 16px; stroke: currentColor; }
+  .icon-btn:active { background: rgba(255,255,255,0.08); }
+  .icon-btn.danger { color: var(--danger); border-color: rgba(255,82,82,0.25); }
+
+  .form-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+  .form-label {
+    font-size: 11px; font-weight: 700;
+    letter-spacing: 0.5px; color: var(--muted);
+    margin-bottom: 6px; display: block;
+  }
+  .form-input {
+    width: 100%;
+    padding: 11px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--on-surface);
+    font-size: 15px;
+    font-family: 'Outfit', sans-serif;
+    outline: none;
+    margin-bottom: 14px;
+  }
+  .form-input:last-child { margin-bottom: 0; }
+  .form-input:focus { border-color: var(--accent); }
+  textarea.form-input { min-height: 72px; resize: vertical; }
+  select.form-input { cursor: pointer; appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%234A5268' stroke-width='2'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 12px center;
+    padding-right: 36px;
+  }
+  .form-hint {
+    font-size: 12px; color: var(--muted); line-height: 1.4;
+    margin: -8px 0 14px;
+  }
+  .sync-btns { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; }
+  .sync-btns .btn-secondary { width: 100%; text-align: center; }
+  .card-ext-badge {
+    position: absolute; top: 10px; left: 10px;
+    padding: 3px 7px; border-radius: 6px;
+    background: rgba(0,0,0,0.35);
+    font-size: 9px; font-weight: 700; letter-spacing: 0.5px;
+    color: rgba(255,255,255,0.75);
+  }
+  .iframe-blocked {
+    display: none; flex: 1; flex-direction: column;
+    align-items: center; justify-content: center;
+    padding: 28px; text-align: center; gap: 16px;
+    background: var(--bg);
+  }
+  .iframe-blocked.visible { display: flex; }
+  .iframe-blocked p { font-size: 14px; color: var(--muted); line-height: 1.5; max-width: 300px; }
+  .iframe-blocked .btn-primary { max-width: 280px; }
+
+  .color-row {
+    display: flex; align-items: center; gap: 12px;
+    margin-bottom: 14px;
+  }
+  .color-row input[type="color"] {
+    width: 48px; height: 48px;
+    border: none; border-radius: 10px;
+    padding: 0; cursor: pointer;
+    background: transparent;
+  }
+  .color-hex {
+    flex: 1;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14px;
+  }
+
+  .logo-row { display: flex; gap: 10px; margin-bottom: 14px; }
+  .logo-row .form-input { flex: 1; margin-bottom: 0; }
+  .btn-secondary {
+    padding: 11px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: rgba(255,255,255,0.05);
+    color: var(--on-surface);
+    font-size: 13px; font-weight: 600;
+    font-family: 'Outfit', sans-serif;
+    cursor: pointer;
+    white-space: nowrap;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .btn-secondary:active { opacity: 0.75; }
+
+  .form-preview-wrap { margin-bottom: 16px; }
+  .form-preview-label {
+    font-size: 10px; font-weight: 700;
+    letter-spacing: 1px; color: var(--muted);
+    margin-bottom: 8px;
+  }
+  .form-preview-card {
+    max-width: 160px;
+    aspect-ratio: 1;
+    border-radius: 18px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .form-actions {
+    display: flex; gap: 10px;
+    padding-top: 8px;
+  }
+  .btn-danger {
+    padding: 12px 16px;
+    border-radius: 12px;
+    background: rgba(255,82,82,0.12);
+    border: 1px solid rgba(255,82,82,0.35);
+    color: var(--danger);
+    font-size: 14px; font-weight: 700;
+    font-family: 'Outfit', sans-serif;
+    cursor: pointer;
+  }
+  .empty-services {
+    text-align: center; padding: 32px 16px;
+    color: var(--muted); font-size: 14px;
+  }
+
+  .confirm-overlay {
+    position: fixed; inset: 0; z-index: 200;
+    background: rgba(0,0,0,0.7);
+    display: none; align-items: center; justify-content: center;
+    padding: 24px;
+  }
+  .confirm-overlay.open { display: flex; }
+  .confirm-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 22px;
+    max-width: 320px; width: 100%;
+  }
+  .confirm-box h3 { font-size: 17px; color: #fff; margin-bottom: 8px; }
+  .confirm-box p { font-size: 14px; color: var(--muted); margin-bottom: 20px; }
+  .confirm-btns { display: flex; gap: 10px; }
+  .confirm-btns button { flex: 1; padding: 11px; border-radius: 10px; font-weight: 700; font-family: 'Outfit', sans-serif; cursor: pointer; border: none; }
+  .confirm-cancel { background: rgba(255,255,255,0.08); color: var(--on-surface); }
+  .confirm-delete { background: var(--danger); color: #fff; }
+
+  /* ── PIN CHANGE SCREEN ─────────────────────────────────────────────── */
+  #pin-screen {
+    align-items: center; justify-content: center;
+    padding: 40px 36px;
+  }
+
+  .step-dots {
+    display: flex; gap: 8px; margin-bottom: 30px;
+  }
+  .step-dot {
+    height: 8px; border-radius: 4px;
+    background: rgba(255,255,255,0.10);
+    transition: all 0.25s;
+  }
+  .step-dot.active { width: 28px; background: #fff; }
+  .step-dot.done   { width: 8px; background: var(--accent); }
+  .step-dot.inactive { width: 8px; }
+
+  /* ── TOAST ─────────────────────────────────────────────────────────── */
+  .toast {
+    position: fixed; bottom: calc(80px + var(--safe-bot));
+    left: 50%; transform: translateX(-50%) translateY(20px);
+    background: rgba(30,37,56,0.95);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px 20px;
+    font-size: 13px; color: var(--on-surface);
+    backdrop-filter: blur(12px);
+    z-index: 999;
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.2s, transform 0.2s;
+    white-space: nowrap;
+  }
+  .toast.show {
+    opacity: 1; transform: translateX(-50%) translateY(0);
+  }
+
+  /* ── SCROLLBAR ─────────────────────────────────────────────────────── */
+  ::-webkit-scrollbar { width: 0; }
+</style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════════════════════
+     AUTH SCREEN
+═══════════════════════════════════════════════════════════════ -->
+<div id="auth-screen" class="screen active">
+  <div class="poster-bg" id="poster-bg"></div>
+  <div class="poster-vignette"></div>
+
+  <div class="auth-sheet">
+    <div class="auth-badge">
+      <img src="icon-192.png" alt="" onerror="this.style.display='none'">
+      <span>MEDIA CENTER</span>
+    </div>
+    <div class="auth-title" id="auth-title">Welcome back</div>
+    <div class="auth-subtitle" id="auth-subtitle">Enter your PIN to continue</div>
+
+    <div class="pin-dots" id="pin-dots">
+      <div class="dot" id="d0"></div>
+      <div class="dot" id="d1"></div>
+      <div class="dot" id="d2"></div>
+      <div class="dot" id="d3"></div>
+    </div>
+    <div class="pin-error" id="pin-error"></div>
+
+    <div class="pin-pad">
+      <button class="pin-key" onclick="pinKey('1')">1</button>
+      <button class="pin-key" onclick="pinKey('2')">2</button>
+      <button class="pin-key" onclick="pinKey('3')">3</button>
+      <button class="pin-key" onclick="pinKey('4')">4</button>
+      <button class="pin-key" onclick="pinKey('5')">5</button>
+      <button class="pin-key" onclick="pinKey('6')">6</button>
+      <button class="pin-key" onclick="pinKey('7')">7</button>
+      <button class="pin-key" onclick="pinKey('8')">8</button>
+      <button class="pin-key" onclick="pinKey('9')">9</button>
+      <button class="pin-key empty"></button>
+      <button class="pin-key" onclick="pinKey('0')">0</button>
+      <button class="pin-key del" onclick="pinDel()">⌫</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════
+     HOME SCREEN
+═══════════════════════════════════════════════════════════════ -->
+<div id="home-screen" class="screen">
+  <div class="topbar">
+    <div class="topbar-menu" onclick="openSidebar()">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round">
+        <line x1="3" y1="6"  x2="21" y2="6"/>
+        <line x1="3" y1="12" x2="21" y2="12"/>
+        <line x1="3" y1="18" x2="21" y2="18"/>
+      </svg>
+    </div>
+    <div class="topbar-title">My Services</div>
+    <div class="topbar-add" onclick="openServiceForm()" title="Add service">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round">
+        <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+      </svg>
+    </div>
+    <div class="server-pill" id="server-pill-text">192.168.1.100</div>
+  </div>
+  <div class="service-grid" id="service-grid"></div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════
+     WEBVIEW SCREEN
+═══════════════════════════════════════════════════════════════ -->
+<div id="webview-screen" class="screen">
+  <div class="wv-progress" id="wv-progress">
+    <div class="wv-progress-bar" id="wv-progress-bar"></div>
+  </div>
+  <div class="webview-bar">
+    <button class="wv-close" onclick="closeWebview()">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round">
+        <line x1="18" y1="6" x2="6" y2="18"/>
+        <line x1="6" y1="6" x2="18" y2="18"/>
+      </svg>
+    </button>
+    <div class="wv-title-wrap">
+      <div class="wv-service-row">
+        <div class="wv-dot" id="wv-dot"></div>
+        <span class="wv-service-name" id="wv-service-name">Service</span>
+      </div>
+      <div class="wv-url" id="wv-url"></div>
+    </div>
+  </div>
+  <div class="iframe-wrap" id="iframe-wrap">
+    <iframe id="service-frame" src="about:blank" allow="fullscreen"></iframe>
+    <div class="iframe-blocked" id="iframe-blocked">
+      <p>This app blocks being shown inside Media Center (security policy). Open it in your browser instead.</p>
+      <button type="button" class="btn-primary" onclick="iframeOpenExternal()">Open in browser</button>
+    </div>
+  </div>
+  <div class="wv-toolbar">
+    <button class="wv-btn" id="btn-back" onclick="iframeBack()">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="15 18 9 12 15 6"/>
+      </svg>
+      <span>Back</span>
+    </button>
+    <button class="wv-btn" id="btn-fwd" onclick="iframeFwd()">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="9 18 15 12 9 6"/>
+      </svg>
+      <span>Forward</span>
+    </button>
+    <button class="wv-btn" onclick="iframeHome()">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+        <polyline points="9 22 9 12 15 12 15 22"/>
+      </svg>
+      <span>Home</span>
+    </button>
+    <button class="wv-btn" onclick="iframeReload()">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="23 4 23 10 17 10"/>
+        <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+      </svg>
+      <span>Refresh</span>
+    </button>
+    <button class="wv-btn" onclick="iframeOpenExternal()">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+        <polyline points="15 3 21 3 21 9"/>
+        <line x1="10" y1="14" x2="21" y2="3"/>
+      </svg>
+      <span>Browser</span>
+    </button>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════
+     SETTINGS SCREEN
+═══════════════════════════════════════════════════════════════ -->
+<div id="settings-screen" class="screen">
+  <div class="settings-header">
+    <button class="back-btn" onclick="showScreen('home-screen')">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="15 18 9 12 15 6"/>
+      </svg>
+    </button>
+    <div class="settings-title">Settings</div>
+    <span class="saved-label" id="saved-label">✓ Saved</span>
+    <button class="save-btn" id="save-btn" onclick="saveSettings()">Save</button>
+  </div>
+  <div class="settings-body">
+    <div class="section-label">NETWORK</div>
+    <div class="settings-card">
+      <div class="settings-row">
+        <div class="settings-row-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="2" width="20" height="8" rx="2"/>
+            <rect x="2" y="14" width="20" height="8" rx="2"/>
+            <line x1="6" y1="6" x2="6.01" y2="6"/>
+            <line x1="6" y1="18" x2="6.01" y2="18"/>
+          </svg>
+        </div>
+        <div class="settings-row-content">
+          <div class="settings-row-label">Server IP Address</div>
+          <input type="text" id="inp-ip" placeholder="192.168.1.100" inputmode="decimal">
+        </div>
+      </div>
+    </div>
+
+    <div class="section-label">SERVICES</div>
+    <div class="settings-card">
+      <div class="settings-row-action" onclick="showScreen('services-screen')">
+        <div>
+          <div class="settings-row-action-label">Manage Services</div>
+          <div class="settings-row-action-hint">Add, edit, or remove dashboard cards</div>
+        </div>
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="9 18 15 12 9 6"/>
+        </svg>
+      </div>
+    </div>
+
+    <div class="section-label">DATA</div>
+    <div class="settings-card" style="padding:14px 16px">
+      <p class="form-hint" style="margin:0" id="api-status-text">Services are stored in SQLite on the server and shared by every device.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════
+     SERVICES MANAGEMENT
+═══════════════════════════════════════════════════════════════ -->
+<div id="services-screen" class="screen">
+  <div class="settings-header">
+    <button class="back-btn" onclick="showScreen('home-screen')">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="15 18 9 12 15 6"/>
+      </svg>
+    </button>
+    <div class="settings-title">Services</div>
+  </div>
+  <div class="settings-body">
+    <div class="services-toolbar">
+      <button class="btn-primary" onclick="openServiceForm()">+ Add Service</button>
+    </div>
+    <div class="settings-card" id="services-list-card">
+      <div class="empty-services" id="services-empty">No services yet. Add one to get started.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════
+     SERVICE FORM (CREATE / EDIT)
+═══════════════════════════════════════════════════════════════ -->
+<div id="service-form-screen" class="screen">
+  <div class="settings-header">
+    <button class="back-btn" onclick="showScreen('services-screen')">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="15 18 9 12 15 6"/>
+      </svg>
+    </button>
+    <div class="settings-title" id="service-form-title">Add Service</div>
+    <button class="save-btn" onclick="saveServiceForm()">Save</button>
+  </div>
+  <div class="settings-body">
+    <div class="form-preview-wrap">
+      <div class="form-preview-label">PREVIEW</div>
+      <div class="form-preview-card service-card" id="form-preview-card"></div>
+    </div>
+    <div class="form-card">
+      <label class="form-label">NAME</label>
+      <input type="text" class="form-input" id="svc-name" placeholder="e.g. Radarr" oninput="onServiceNameInput()">
+
+      <label class="form-label">DESCRIPTION</label>
+      <textarea class="form-input" id="svc-description" placeholder="Short tagline on the card" oninput="updateServicePreview()"></textarea>
+
+      <label class="form-label">PORT</label>
+      <input type="number" class="form-input" id="svc-port" placeholder="7878" inputmode="numeric" oninput="updateServicePreview()">
+
+      <label class="form-label">CARD COLOR</label>
+      <div class="color-row">
+        <input type="color" id="svc-color" value="#388FC9" oninput="onServiceColorPick()">
+        <input type="text" class="form-input color-hex" id="svc-color-hex" value="#388FC9" placeholder="#388FC9" oninput="onServiceColorHex()">
+      </div>
+
+      <label class="form-label">LOGO</label>
+      <div class="logo-row">
+        <input type="text" class="form-input" id="svc-logo" placeholder="logos/radarr.png or upload" oninput="updateServicePreview()">
+        <button type="button" class="btn-secondary" onclick="document.getElementById('svc-logo-file').click()">Upload</button>
+      </div>
+      <input type="file" id="svc-logo-file" accept="image/*" hidden onchange="onServiceLogoFile(this)">
+
+      <label class="form-label">HOW TO OPEN</label>
+      <select class="form-input" id="svc-open-mode">
+        <option value="embed">Inside app (iframe)</option>
+        <option value="tab">New browser tab (required for some apps)</option>
+      </select>
+      <p class="form-hint">qBittorrent, Portainer, Navidrome, and similar apps block iframe embedding. Use “New browser tab” for those.</p>
+    </div>
+    <div class="form-actions" id="form-delete-wrap" style="display:none">
+      <button type="button" class="btn-danger" style="flex:1" onclick="confirmDeleteService()">Delete Service</button>
+    </div>
+  </div>
+</div>
+
+<div class="confirm-overlay" id="confirm-overlay">
+  <div class="confirm-box">
+    <h3 id="confirm-title">Delete service?</h3>
+    <p id="confirm-msg">This cannot be undone.</p>
+    <div class="confirm-btns">
+      <button type="button" class="confirm-cancel" onclick="closeConfirm()">Cancel</button>
+      <button type="button" class="confirm-delete" id="confirm-ok-btn">Delete</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════
+     PIN CHANGE SCREEN
+═══════════════════════════════════════════════════════════════ -->
+<div id="pin-screen" class="screen">
+  <div class="settings-header" style="position:relative;width:100%">
+    <button class="back-btn" onclick="showScreen('home-screen'); resetPinChange()">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="15 18 9 12 15 6"/>
+      </svg>
+    </button>
+    <div class="settings-title">Change PIN</div>
+  </div>
+  <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 36px">
+    <div class="step-dots" id="change-step-dots">
+      <div class="step-dot active" id="sdot0"></div>
+      <div class="step-dot inactive" id="sdot1"></div>
+      <div class="step-dot inactive" id="sdot2"></div>
+    </div>
+    <div class="auth-title" id="change-title">Enter current PIN</div>
+    <div class="auth-subtitle" id="change-sub" style="margin-bottom:28px">Step 1 of 3</div>
+
+    <div class="pin-dots" id="change-dots">
+      <div class="dot" id="cd0"></div>
+      <div class="dot" id="cd1"></div>
+      <div class="dot" id="cd2"></div>
+      <div class="dot" id="cd3"></div>
+    </div>
+    <div class="pin-error" id="change-error"></div>
+
+    <div class="pin-pad">
+      <button class="pin-key" onclick="changePinKey('1')">1</button>
+      <button class="pin-key" onclick="changePinKey('2')">2</button>
+      <button class="pin-key" onclick="changePinKey('3')">3</button>
+      <button class="pin-key" onclick="changePinKey('4')">4</button>
+      <button class="pin-key" onclick="changePinKey('5')">5</button>
+      <button class="pin-key" onclick="changePinKey('6')">6</button>
+      <button class="pin-key" onclick="changePinKey('7')">7</button>
+      <button class="pin-key" onclick="changePinKey('8')">8</button>
+      <button class="pin-key" onclick="changePinKey('9')">9</button>
+      <button class="pin-key empty"></button>
+      <button class="pin-key" onclick="changePinKey('0')">0</button>
+      <button class="pin-key del" onclick="changePinDel()">⌫</button>
+    </div>
+  </div>
+</div>
+
+<!-- Sidebar -->
+<div class="sidebar-overlay" id="sidebar-overlay" onclick="closeSidebar(event)">
+  <div class="sidebar">
+    <div class="sidebar-header">
+      <div class="sidebar-icon-wrap">
+        <img src="icon-192.png" alt="" onerror="this.parentElement.innerHTML='<svg viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'#388FC9\' stroke-width=\'1.5\' width=\'28\' height=\'28\'><circle cx=\'12\' cy=\'12\' r=\'3\'/><path d=\'M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83\'/></svg>'">
+      </div>
+      <div class="sidebar-app-name">Media Center</div>
+      <div class="sidebar-app-sub">Self-hosted dashboard</div>
+    </div>
+    <nav class="sidebar-nav">
+      <div class="nav-item" onclick="closeSidebarGo('home-screen')">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/>
+          <rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>
+        </svg>
+        Dashboard
+      </div>
+      <div class="nav-item" onclick="closeSidebarGo('services-screen')">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/>
+          <rect x="3" y="14" width="7" height="7"/><line x1="14" y1="14" x2="21" y2="14"/>
+          <line x1="14" y1="18" x2="21" y2="18"/><line x1="14" y1="22" x2="17" y2="22"/>
+        </svg>
+        Manage Services
+      </div>
+      <div class="nav-item" onclick="closeSidebarGo('settings-screen')">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+        Settings
+      </div>
+      <div class="nav-item" onclick="closeSidebarGo('pin-screen')">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="9" width="20" height="13" rx="2"/>
+          <path d="M7 9V7a5 5 0 0 1 10 0v2"/>
+        </svg>
+        Change PIN
+      </div>
+    </nav>
+    <div class="sidebar-footer">Media Center  v2.0  •  PWA</div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<!-- ═══════════════════════════════════════════════════════════════
+     JAVASCRIPT
+═══════════════════════════════════════════════════════════════ -->
+<script>
+// ── DEFAULT SERVICES (seed on first run) ─────────────────────────────────────
+const DEFAULT_SERVICES = [
+  { id:'radarr',      name:'Radarr',      port:'7878', description:'Movie Collection', color:'#F5C518', dark:'#B8860B', logo:'logos/radarr.png' },
+  { id:'sonarr',      name:'Sonarr',      port:'8989', description:'TV Series',        color:'#35A8E0', dark:'#1A6FA0', logo:'logos/sonarr.png' },
+  { id:'bazarr',      name:'Bazarr',      port:'6767', description:'Subtitles',        color:'#2C3E50', dark:'#1A252F', logo:'logos/bazarr.png' },
+  { id:'prowlarr',    name:'Prowlarr',    port:'9696', description:'Indexer Manager',  color:'#E8712A', dark:'#B84E10', logo:'logos/prowlarr.png' },
+  { id:'qbittorrent', name:'qBittorrent', port:'8080', description:'Download Client',  color:'#4A90D9', dark:'#1A5FAA', logo:'logos/qbittorrent.png', openMode:'tab' },
+  { id:'jellyseerr',  name:'Jellyseerr',  port:'5055', description:'Request Manager',  color:'#9B72F2', dark:'#5B35B8', logo:'logos/jellyseerr.png' },
+  { id:'homepage',    name:'Homepage',    port:'3001', description:'Service Dashboard',color:'#4AB0E4', dark:'#1A7AAA', logo:'logos/homepage.png' },
+];
+
+// Poster list — order randomised at load
+const ALL_POSTERS = [
+  'posters/dark_knight.jpg','posters/got.jpg','posters/dark.jpg',
+  'posters/true_detective.jpg','posters/breaking_bad.jpg','posters/pluribus.jpg',
+  'posters/better_call_saul.jpg','posters/angry_men.jpg','posters/inception.jpg',
+  'posters/godfather.jpg','posters/silence_lambs.jpg','posters/fight_club.jpg',
+  'posters/2001_space_odyssey.jpg','posters/lost.jpg','posters/chernobyl.jpg',
+  'posters/memento.jpg','posters/loki.jpg','posters/the_pitt.jpg',
+  'posters/man_from_earth.jpg','posters/spiderverse.jpg','posters/mad_max.jpg',
+  'posters/mindhunter.jpg','posters/spartacus.jpg','posters/logan.jpg',
+  'posters/good_bad_ugly.jpg',
+];
+
+// ── STORAGE HELPERS ────────────────────────────────────────────────────────
+const store = {
+  get: k        => localStorage.getItem(k),
+  set: (k,v)   => localStorage.setItem(k, v),
+  getPin:       () => localStorage.getItem('mc_pin') || '',
+  setPin:  v   => localStorage.setItem('mc_pin', v),
+  getIp:        () => localStorage.getItem('mc_ip') || '192.168.1.100',
+  setIp:   v   => localStorage.setItem('mc_ip', v),
+  getPort: id  => localStorage.getItem(`mc_port_${id}`),
+  setPort:(id,v)=> localStorage.setItem(`mc_port_${id}`, v),
+  getOrder:     () => { try { return JSON.parse(localStorage.getItem('mc_order')); } catch{ return null; } },
+  setOrder: v  => localStorage.setItem('mc_order', JSON.stringify(v)),
+  getServices:  () => { try { return JSON.parse(localStorage.getItem('mc_services')); } catch{ return null; } },
+  setServices: v => localStorage.setItem('mc_services', JSON.stringify(v)),
+};
+
+// ── SERVER API (SQLite via Docker backend) ───────────────────────────────────
+let apiOnline = false;
+let servicesCache = [];
+let configLoadPromise = null;
+
+async function apiRequest(path, options = {}) {
+  const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+  const res = await fetch('/api' + path, { ...options, headers });
+  let data = {};
+  try { data = await res.json(); } catch (e) { /* empty */ }
+  if (!res.ok) throw new Error(data.error || res.statusText || 'Request failed');
+  return data;
+}
+
+function applyBootstrap(data) {
+  servicesCache = (data.services || []).map(normalizeService);
+  if (data.ip !== undefined && data.ip !== null) store.setIp(String(data.ip));
+  if (data.order) store.setOrder(data.order);
+}
+
+function reloadServerConfig() {
+  configLoadPromise = loadServerConfig();
+  return configLoadPromise;
+}
+
+async function loadServerConfig() {
+  try {
+    const data = await apiRequest('/bootstrap');
+    applyBootstrap(data);
+    apiOnline = true;
+    updateApiStatus();
+    await migrateLocalToServerOnce();
+    return true;
+  } catch (e) {
+    apiOnline = false;
+    initServicesStorage();
+    servicesCache = (store.getServices() || []).map(normalizeService);
+    updateApiStatus();
+    return false;
+  }
+}
+
+function ensureConfig() {
+  if (!configLoadPromise) configLoadPromise = loadServerConfig();
+  return configLoadPromise;
+}
+
+function updateApiStatus() {
+  const el = document.getElementById('api-status-text');
+  if (!el) return;
+  el.textContent = apiOnline
+    ? 'Connected to server database (SQLite). All devices share the same services.'
+    : 'API offline — using browser storage only. Deploy with Docker for shared SQLite.';
+}
+
+async function migrateLocalToServerOnce() {
+  if (!apiOnline || localStorage.getItem('mc_migrated')) return;
+  const local = store.getServices();
+  if (!local || !local.length || servicesCache.length > 0) {
+    if (servicesCache.length > 0) localStorage.setItem('mc_migrated', '1');
+    return;
+  }
+  try {
+    await apiRequest('/migrate', {
+      method: 'POST',
+      body: JSON.stringify({
+        services: local.map(normalizeService),
+        ip: store.getIp(),
+        order: store.getOrder(),
+      }),
+    });
+    localStorage.setItem('mc_migrated', '1');
+    applyBootstrap(await apiRequest('/bootstrap'));
+    showToast('Local services migrated to server');
+  } catch (e) { /* server already has data */ }
+}
+
+async function refreshFromServer() {
+  applyBootstrap(await apiRequest('/bootstrap'));
+}
+
+const IFRAME_BLOCKED_HINTS = [
+  'qbittorrent', 'qbit', 'portainer', 'navidrome', 'jellyfin', 'homeassistant',
+  'vaultwarden', 'nextcloud', 'grafana', 'prometheus', 'transmission', 'gluetun',
+];
+
+function suggestsExternalOpen(name, id) {
+  const s = `${name || ''} ${id || ''}`.toLowerCase();
+  return IFRAME_BLOCKED_HINTS.some(h => s.includes(h));
+}
+
+function serviceOpensExternal(svc) {
+  return svc.openMode === 'tab' || svc.openMode === 'external';
+}
+
+function normalizeService(s) {
+  let openMode = s.openMode || 'embed';
+  if (!s.openMode && suggestsExternalOpen(s.name, s.id)) openMode = 'tab';
+  return {
+    id: s.id,
+    name: s.name || 'Service',
+    description: s.description || s.tagline || '',
+    port: String(s.port || ''),
+    color: s.color || '#388FC9',
+    dark: s.dark || darkenHex(s.color || '#388FC9'),
+    logo: s.logo || '',
+    openMode,
+  };
+}
+
+function initServicesStorage() {
+  if (store.getServices()) return;
+  const services = DEFAULT_SERVICES.map(s => {
+    const n = normalizeService(s);
+    const legacyPort = store.getPort(n.id);
+    if (legacyPort) n.port = legacyPort;
+    return n;
+  });
+  store.setServices(services);
+}
+
+function getAllServices() {
+  return servicesCache.map(normalizeService);
+}
+
+function saveAllServicesLocal(list) {
+  const normalized = list.map(normalizeService);
+  store.setServices(normalized);
+  servicesCache = normalized;
+}
+
+function slugifyId(name) {
+  const base = (name || 'service').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'service';
+  let id = base;
+  let n = 1;
+  const ids = new Set(getAllServices().map(s => s.id));
+  while (ids.has(id)) { id = `${base}-${++n}`; }
+  return id;
+}
+
+function darkenHex(hex, amount = 0.38) {
+  let h = (hex || '#388FC9').replace('#', '').trim();
+  if (h.length === 3) h = h.split('').map(c => c + c).join('');
+  if (h.length !== 6) return '#1A5FAA';
+  const r = Math.round(parseInt(h.slice(0, 2), 16) * (1 - amount));
+  const g = Math.round(parseInt(h.slice(2, 4), 16) * (1 - amount));
+  const b = Math.round(parseInt(h.slice(4, 6), 16) * (1 - amount));
+  return '#' + [r, g, b].map(x => Math.max(0, Math.min(255, x)).toString(16).padStart(2, '0')).join('');
+}
+
+function serviceDescription(svc) {
+  return svc.description || svc.tagline || '';
+}
+
+function serviceCardHtml(svc, portOverride) {
+  const port = portOverride || svc.port;
+  const desc = serviceDescription(svc);
+  const logo = svc.logo ? `<img src="${svc.logo}" alt="" onerror="this.style.display='none'">` : '';
+  const extBadge = serviceOpensExternal(svc)
+    ? '<div class="card-ext-badge">TAB</div>' : '';
+  return `
+    ${extBadge}
+    <div class="card-bg" style="background:linear-gradient(135deg,${svc.color},${svc.dark})"></div>
+    <div class="card-deco1"></div>
+    <div class="card-deco2"></div>
+    <div class="card-logo-wrap">${logo}</div>
+    <div class="card-info">
+      <div class="card-name">${escapeHtml(svc.name)}</div>
+      <div class="card-tagline">${escapeHtml(desc)}</div>
+      <div class="card-port">:${escapeHtml(port)}</div>
+    </div>`;
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+// ── SCREEN MANAGEMENT ──────────────────────────────────────────────────────
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  if (id === 'settings-screen') ensureConfig().then(() => populateSettings());
+  if (id === 'services-screen') ensureConfig().then(() => renderServicesList());
+  if (id === 'home-screen') ensureConfig().then(() => { refreshServerPill(); buildServiceGrid(); });
+}
+
+// ── AUTH / PIN ─────────────────────────────────────────────────────────────
+let pinBuffer = '';
+let isFirstLaunch = false;
+
+function initAuth() {
+  const saved = store.getPin();
+  isFirstLaunch = !saved;
+  document.getElementById('auth-title').textContent =
+    isFirstLaunch ? 'Create your PIN' : 'Welcome back';
+  document.getElementById('auth-subtitle').textContent =
+    isFirstLaunch ? 'Set a 4-digit PIN to secure the app' : 'Enter your PIN to continue';
+  buildPosterCollage();
+}
+
+function pinKey(d) {
+  if (pinBuffer.length >= 4) return;
+  pinBuffer += d;
+  updatePinDots('d', pinBuffer.length);
+  if (pinBuffer.length === 4) setTimeout(checkPin, 120);
+}
+
+function pinDel() {
+  if (!pinBuffer.length) return;
+  pinBuffer = pinBuffer.slice(0,-1);
+  updatePinDots('d', pinBuffer.length);
+  document.getElementById('pin-error').textContent = '';
+}
+
+function updatePinDots(prefix, filled) {
+  for (let i=0; i<4; i++) {
+    document.getElementById(`${prefix}${i}`).classList.toggle('filled', i < filled);
+  }
+}
+
+function checkPin() {
+  const saved = store.getPin();
+  if (isFirstLaunch) {
+    store.setPin(pinBuffer);
+    proceedToHome();
+  } else if (pinBuffer === saved) {
+    proceedToHome();
+  } else {
+    document.getElementById('pin-dots').classList.add('shake');
+    setTimeout(()=>document.getElementById('pin-dots').classList.remove('shake'), 400);
+    document.getElementById('pin-error').textContent = 'Incorrect PIN – try again';
+    pinBuffer = '';
+    updatePinDots('d', 0);
+  }
+}
+
+async function proceedToHome() {
+  await ensureConfig();
+  buildServiceGrid();
+  showScreen('home-screen');
+}
+
+// ── POSTER MOSAIC ────────────────────────────────────────────────────────────
+const POSTER_COLS = 5;
+const POSTER_ROWS = 8;
+
+function buildPosterCollage() {
+  const shuffled = [...ALL_POSTERS].sort(()=>Math.random()-0.5);
+  const grid = document.getElementById('poster-bg');
+  grid.innerHTML = '';
+  const count = POSTER_COLS * POSTER_ROWS;
+  for (let i = 0; i < count; i++) {
+    const cell = document.createElement('div');
+    cell.className = 'poster-cell';
+    const img = document.createElement('img');
+    img.src = shuffled[i % shuffled.length];
+    img.alt = '';
+    img.loading = i < POSTER_COLS ? 'eager' : 'lazy';
+    img.onerror = () => { cell.style.background = `hsl(${i*37%360},25%,12%)`; img.style.display = 'none'; };
+    cell.appendChild(img);
+    grid.appendChild(cell);
+  }
+}
+
+// ── SERVICE GRID ───────────────────────────────────────────────────────────
+function getOrderedServices() {
+  const all = getAllServices();
+  const order = store.getOrder();
+  if (!order) return all;
+  const map = Object.fromEntries(all.map(s => [s.id, s]));
+  const ordered = order.map(id => map[id]).filter(Boolean);
+  all.forEach(s => { if (!ordered.find(o => o.id === s.id)) ordered.push(s); });
+  return ordered;
+}
+
+function buildServiceGrid() {
+  const grid = document.getElementById('service-grid');
+  grid.innerHTML = '';
+  getOrderedServices().forEach(svc => {
+    const ip = store.getIp();
+    const port = svc.port;
+    const url = `http://${ip}:${port}`;
+
+    const card = document.createElement('div');
+    card.className = 'service-card';
+    card.dataset.id = svc.id;
+    card.innerHTML = serviceCardHtml(svc, port);
+    card.style.boxShadow = `0 8px 24px ${svc.color}30`;
+    card.addEventListener('click', () => openService(svc, url));
+    grid.appendChild(card);
+  });
+}
+
+// ── SERVICES CRUD ──────────────────────────────────────────────────────────
+let editingServiceId = null;
+let pendingDeleteId = null;
+
+function renderServicesList() {
+  const card = document.getElementById('services-list-card');
+  const empty = document.getElementById('services-empty');
+  const services = getOrderedServices();
+  card.querySelectorAll('.svc-list-item').forEach(el => el.remove());
+
+  if (!services.length) {
+    empty.style.display = 'block';
+    return;
+  }
+  empty.style.display = 'none';
+
+  services.forEach(svc => {
+    const row = document.createElement('div');
+    row.className = 'svc-list-item';
+    const logo = svc.logo
+      ? `<img src="${svc.logo}" alt="" onerror="this.style.display='none'">`
+      : '';
+    row.innerHTML = `
+      <div class="svc-list-logo">${logo}</div>
+      <div class="svc-list-info">
+        <div class="svc-list-name">${escapeHtml(svc.name)}</div>
+        <div class="svc-list-meta">
+          <span class="svc-swatch" style="background:${svc.color}"></span>
+          :${escapeHtml(svc.port)}${serviceOpensExternal(svc) ? ' · Opens in tab' : ''} · ${escapeHtml(serviceDescription(svc) || 'No description')}
+        </div>
+      </div>
+      <div class="svc-list-actions">
+        <button type="button" class="icon-btn" title="Edit" onclick="openServiceForm('${svc.id}')">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+            <path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+          </svg>
+        </button>
+        <button type="button" class="icon-btn danger" title="Delete" onclick="confirmDeleteService('${svc.id}')">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+          </svg>
+        </button>
+      </div>`;
+    card.appendChild(row);
+  });
+}
+
+function openServiceForm(id) {
+  editingServiceId = id || null;
+  const isEdit = !!editingServiceId;
+  document.getElementById('service-form-title').textContent = isEdit ? 'Edit Service' : 'Add Service';
+  document.getElementById('form-delete-wrap').style.display = isEdit ? 'flex' : 'none';
+
+  let svc = {
+    name: '', description: '', port: '', color: '#388FC9', logo: '',
+  };
+  if (isEdit) {
+    svc = getAllServices().find(s => s.id === editingServiceId);
+    if (!svc) { showToast('Service not found'); return; }
+  }
+
+  document.getElementById('svc-name').value = svc.name;
+  document.getElementById('svc-description').value = serviceDescription(svc);
+  document.getElementById('svc-port').value = svc.port;
+  document.getElementById('svc-color').value = svc.color;
+  document.getElementById('svc-color-hex').value = svc.color;
+  document.getElementById('svc-logo').value = svc.logo || '';
+  document.getElementById('svc-logo-file').value = '';
+  document.getElementById('svc-open-mode').value = svc.openMode || 'embed';
+
+  updateServicePreview();
+  showScreen('service-form-screen');
+}
+
+function onServiceNameInput() {
+  updateServicePreview();
+  if (!editingServiceId && suggestsExternalOpen(document.getElementById('svc-name').value, '')) {
+    document.getElementById('svc-open-mode').value = 'tab';
+  }
+}
+
+function getFormServiceDraft() {
+  const color = normalizeHexColor(document.getElementById('svc-color-hex').value)
+    || document.getElementById('svc-color').value;
+  return normalizeService({
+    id: editingServiceId || 'preview',
+    name: document.getElementById('svc-name').value.trim() || 'Service',
+    description: document.getElementById('svc-description').value.trim(),
+    port: document.getElementById('svc-port').value.trim() || '8080',
+    color,
+    logo: document.getElementById('svc-logo').value.trim(),
+  });
+}
+
+function normalizeHexColor(val) {
+  let h = (val || '').trim();
+  if (!h.startsWith('#')) h = '#' + h;
+  if (/^#[0-9A-Fa-f]{6}$/.test(h)) return h;
+  if (/^#[0-9A-Fa-f]{3}$/.test(h)) {
+    const c = h.slice(1);
+    return '#' + c.split('').map(x => x + x).join('');
+  }
+  return null;
+}
+
+function onServiceColorPick() {
+  const c = document.getElementById('svc-color').value;
+  document.getElementById('svc-color-hex').value = c;
+  updateServicePreview();
+}
+
+function onServiceColorHex() {
+  const c = normalizeHexColor(document.getElementById('svc-color-hex').value);
+  if (c) document.getElementById('svc-color').value = c;
+  updateServicePreview();
+}
+
+function onServiceLogoFile(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    document.getElementById('svc-logo').value = reader.result;
+    updateServicePreview();
+    showToast('Logo uploaded');
+  };
+  reader.readAsDataURL(file);
+}
+
+function updateServicePreview() {
+  const draft = getFormServiceDraft();
+  const el = document.getElementById('form-preview-card');
+  el.innerHTML = serviceCardHtml(draft, draft.port);
+  el.style.boxShadow = `0 8px 24px ${draft.color}30`;
+}
+
+async function saveServiceForm() {
+  const name = document.getElementById('svc-name').value.trim();
+  const port = document.getElementById('svc-port').value.trim();
+  const color = normalizeHexColor(document.getElementById('svc-color-hex').value)
+    || document.getElementById('svc-color').value;
+
+  if (!name) { showToast('Name is required'); return; }
+  if (!port) { showToast('Port is required'); return; }
+  if (!color) { showToast('Valid color required'); return; }
+
+  await ensureConfig();
+
+  const payload = normalizeService({
+    id: editingServiceId || slugifyId(name),
+    name,
+    description: document.getElementById('svc-description').value.trim(),
+    port,
+    color,
+    logo: document.getElementById('svc-logo').value.trim(),
+    openMode: document.getElementById('svc-open-mode').value,
+  });
+
+  try {
+    if (apiOnline) {
+      if (editingServiceId) {
+        await apiRequest('/services/' + encodeURIComponent(payload.id), {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+      } else {
+        await apiRequest('/services', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        const order = store.getOrder() || getAllServices().map(s => s.id);
+        if (!order.includes(payload.id)) order.push(payload.id);
+        await apiRequest('/settings', {
+          method: 'PUT',
+          body: JSON.stringify({ order }),
+        });
+      }
+      await refreshFromServer();
+    } else {
+      const list = getAllServices();
+      if (editingServiceId) {
+        const idx = list.findIndex(s => s.id === editingServiceId);
+        if (idx === -1) { showToast('Service not found'); return; }
+        payload.id = editingServiceId;
+        list[idx] = payload;
+      } else {
+        list.push(payload);
+        const order = store.getOrder() || list.slice(0, -1).map(s => s.id);
+        order.push(payload.id);
+        store.setOrder(order);
+      }
+      saveAllServicesLocal(list);
+    }
+  } catch (e) {
+    showToast('Save failed: ' + e.message);
+    return;
+  }
+
+  buildServiceGrid();
+  showToast(editingServiceId ? 'Service updated' : 'Service added');
+  editingServiceId = null;
+  showScreen('services-screen');
+}
+
+function confirmDeleteService(id) {
+  const sid = id || editingServiceId;
+  if (!sid) return;
+  const svc = getAllServices().find(s => s.id === sid);
+  pendingDeleteId = sid;
+  document.getElementById('confirm-title').textContent = 'Delete service?';
+  document.getElementById('confirm-msg').textContent =
+    svc ? `"${svc.name}" will be removed from your dashboard.` : 'This cannot be undone.';
+  document.getElementById('confirm-ok-btn').onclick = () => deleteService(pendingDeleteId);
+  document.getElementById('confirm-overlay').classList.add('open');
+}
+
+function closeConfirm() {
+  pendingDeleteId = null;
+  document.getElementById('confirm-overlay').classList.remove('open');
+}
+
+async function deleteService(id) {
+  await ensureConfig();
+  try {
+    if (apiOnline) {
+      await apiRequest('/services/' + encodeURIComponent(id), { method: 'DELETE' });
+      await refreshFromServer();
+    } else {
+      const list = getAllServices().filter(s => s.id !== id);
+      saveAllServicesLocal(list);
+      const order = (store.getOrder() || []).filter(oid => oid !== id);
+      store.setOrder(order.length ? order : list.map(s => s.id));
+    }
+    localStorage.removeItem(`mc_port_${id}`);
+  } catch (e) {
+    showToast('Delete failed: ' + e.message);
+    closeConfirm();
+    return;
+  }
+  closeConfirm();
+  editingServiceId = null;
+  buildServiceGrid();
+  renderServicesList();
+  showToast('Service deleted');
+  showScreen('services-screen');
+}
+
+// ── WEBVIEW ────────────────────────────────────────────────────────────────
+let currentServiceUrl = '';
+
+function openService(svc, url) {
+  currentServiceUrl = url;
+
+  if (serviceOpensExternal(svc)) {
+    openServiceInBrowser(url, svc.name);
+    return;
+  }
+
+  document.getElementById('wv-dot').style.color = svc.color;
+  document.getElementById('wv-dot').style.background = svc.color;
+  document.getElementById('wv-service-name').textContent = svc.name;
+  document.getElementById('wv-url').textContent = url;
+  document.getElementById('wv-progress-bar').style.background = svc.color;
+  document.getElementById('iframe-wrap').style.display = '';
+  document.getElementById('iframe-blocked').classList.remove('visible');
+  document.getElementById('service-frame').style.display = '';
+
+  document.querySelectorAll('.wv-btn').forEach(b => {
+    b.style.setProperty('--svc-color', svc.color);
+  });
+
+  const bar = document.getElementById('wv-progress-bar');
+  bar.style.width = '0%';
+  setTimeout(() => bar.style.width = '40%', 50);
+  setTimeout(() => bar.style.width = '70%', 500);
+  setTimeout(() => {
+    bar.style.width = '100%';
+    setTimeout(() => bar.style.width = '0%', 400);
+  }, 1200);
+
+  const frame = document.getElementById('service-frame');
+  frame.onload = () => checkIframeBlocked(svc);
+  frame.src = url;
+  showScreen('webview-screen');
+}
+
+function openServiceInBrowser(url, name) {
+  const w = window.open(url, '_blank', 'noopener,noreferrer');
+  if (w) {
+    showToast(`${name || 'Service'} opened in browser`);
+  } else {
+    showToast('Allow pop-ups, or use the link below');
+    openServiceInSameWindow(url, name);
+  }
+}
+
+function openServiceInSameWindow(url, name) {
+  currentServiceUrl = url;
+  document.getElementById('wv-service-name').textContent = name || 'Service';
+  document.getElementById('wv-url').textContent = url;
+  document.getElementById('service-frame').style.display = 'none';
+  document.getElementById('iframe-blocked').classList.add('visible');
+  showScreen('webview-screen');
+}
+
+function checkIframeBlocked(svc) {
+  if (serviceOpensExternal(svc)) return;
+  try {
+    const frame = document.getElementById('service-frame');
+    const doc = frame.contentDocument;
+    if (!doc || !doc.body) return;
+    const text = (doc.body.innerText || '').toLowerCase();
+    if (text.includes('will not allow') && text.includes('embedded')
+        || text.includes('refused to display')
+        || text.includes('x-frame-options')) {
+      showIframeBlockedFallback(svc);
+    }
+  } catch (e) {
+    /* cross-origin — cannot read; rely on openMode or user tapping Browser */
+  }
+}
+
+function showIframeBlockedFallback(svc) {
+  document.getElementById('service-frame').style.display = 'none';
+  document.getElementById('iframe-blocked').classList.add('visible');
+  showToast('This app must open in a browser tab');
+  if (!svc.openMode || svc.openMode === 'embed') {
+    const list = getAllServices();
+    const idx = list.findIndex(s => s.id === svc.id);
+    if (idx >= 0) {
+      const updated = { ...list[idx], openMode: 'tab' };
+      if (apiOnline) {
+        apiRequest('/services/' + encodeURIComponent(updated.id), {
+          method: 'PUT',
+          body: JSON.stringify(updated),
+        }).then(() => refreshFromServer()).catch(() => {});
+      } else {
+        list[idx] = updated;
+        saveAllServicesLocal(list);
+      }
+    }
+  }
+}
+
+function closeWebview() {
+  document.getElementById('service-frame').src = 'about:blank';
+  document.getElementById('service-frame').style.display = '';
+  document.getElementById('iframe-blocked').classList.remove('visible');
+  showScreen('home-screen');
+}
+
+function iframeBack()   {
+  try { document.getElementById('service-frame').contentWindow.history.back(); }
+  catch(e) { showToast('Cannot navigate back'); }
+}
+function iframeFwd()    {
+  try { document.getElementById('service-frame').contentWindow.history.forward(); }
+  catch(e) { showToast('Cannot navigate forward'); }
+}
+function iframeHome()   { document.getElementById('service-frame').src = currentServiceUrl; }
+function iframeReload() { document.getElementById('service-frame').src = document.getElementById('service-frame').src; }
+function iframeOpenExternal() {
+  if (!currentServiceUrl) return;
+  const w = window.open(currentServiceUrl, '_blank', 'noopener,noreferrer');
+  if (!w) window.location.href = currentServiceUrl;
+}
+
+// ── SIDEBAR ────────────────────────────────────────────────────────────────
+function openSidebar() {
+  const ol = document.getElementById('sidebar-overlay');
+  ol.classList.add('open');
+  requestAnimationFrame(()=>{
+    ol.classList.add('visible','slide-in');
+  });
+}
+function closeSidebar(e) {
+  if (e && e.target !== document.getElementById('sidebar-overlay')) return;
+  const ol = document.getElementById('sidebar-overlay');
+  ol.classList.remove('visible','slide-in');
+  setTimeout(()=>ol.classList.remove('open'), 280);
+}
+function closeSidebarGo(screen) {
+  const ol = document.getElementById('sidebar-overlay');
+  ol.classList.remove('visible','slide-in');
+  setTimeout(()=>{ ol.classList.remove('open'); showScreen(screen); }, 200);
+}
+
+// ── SETTINGS ───────────────────────────────────────────────────────────────
+async function populateSettings() {
+  await ensureConfig();
+  let ip = store.getIp();
+  if (apiOnline) {
+    try {
+      const s = await apiRequest('/settings');
+      if (s.ip !== undefined && s.ip !== null) ip = String(s.ip);
+    } catch (e) { /* use cached */ }
+  }
+  document.getElementById('inp-ip').value = ip;
+}
+
+async function saveSettings() {
+  const ip = document.getElementById('inp-ip').value.trim();
+  try {
+    await reloadServerConfig();
+    const data = await apiRequest('/settings', {
+      method: 'PUT',
+      body: JSON.stringify({ ip }),
+    });
+    applyBootstrap(data);
+    apiOnline = true;
+  } catch (e) {
+    store.setIp(ip);
+    showToast('Saved locally only (API unavailable)');
+  }
+  refreshServerPill();
+  buildServiceGrid();
+  // Show saved feedback
+  const btn = document.getElementById('save-btn');
+  const lbl = document.getElementById('saved-label');
+  btn.style.display = 'none';
+  lbl.style.display = 'block';
+  setTimeout(()=>{ btn.style.display=''; lbl.style.display='none'; }, 2000);
+}
+
+function refreshServerPill() {
+  document.getElementById('server-pill-text').textContent = store.getIp();
+}
+
+// ── PIN CHANGE ─────────────────────────────────────────────────────────────
+let cpStep = 0, cpBuf = '', cpNew = '';
+const cpTitles = ['Enter current PIN','Enter new PIN','Confirm new PIN'];
+const cpSubs   = ['Step 1 of 3','Step 2 of 3','Step 3 of 3'];
+
+function updateChangeStep() {
+  document.getElementById('change-title').textContent = cpTitles[cpStep];
+  document.getElementById('change-sub').textContent   = cpSubs[cpStep];
+  for(let i=0;i<3;i++){
+    const d = document.getElementById(`sdot${i}`);
+    d.className = 'step-dot ' + (i < cpStep ? 'done' : i===cpStep ? 'active' : 'inactive');
+  }
+}
+
+function changePinKey(d) {
+  if (cpBuf.length >= 4) return;
+  cpBuf += d;
+  updatePinDots('cd', cpBuf.length);
+  if (cpBuf.length === 4) setTimeout(checkChangePin, 120);
+}
+function changePinDel() {
+  if (!cpBuf.length) return;
+  cpBuf = cpBuf.slice(0,-1);
+  updatePinDots('cd', cpBuf.length);
+  document.getElementById('change-error').textContent = '';
+}
+function checkChangePin() {
+  if (cpStep === 0) {
+    if (cpBuf === store.getPin()) {
+      cpStep = 1; cpBuf = '';
+      updatePinDots('cd',0);
+      updateChangeStep();
+    } else {
+      shakeDots('change-dots');
+      document.getElementById('change-error').textContent = 'Incorrect PIN';
+      cpBuf = ''; updatePinDots('cd',0);
+    }
+  } else if (cpStep === 1) {
+    cpNew = cpBuf; cpStep = 2; cpBuf = '';
+    updatePinDots('cd',0);
+    updateChangeStep();
+  } else {
+    if (cpBuf === cpNew) {
+      store.setPin(cpNew);
+      showToast('PIN updated ✓');
+      showScreen('home-screen');
+      resetPinChange();
+    } else {
+      shakeDots('change-dots');
+      document.getElementById('change-error').textContent = "PINs don't match";
+      cpBuf = ''; updatePinDots('cd',0);
+    }
+  }
+}
+function resetPinChange() {
+  cpStep=0; cpBuf=''; cpNew='';
+  updatePinDots('cd',0);
+  updateChangeStep();
+  document.getElementById('change-error').textContent='';
+}
+
+function shakeDots(id) {
+  const el = document.getElementById(id);
+  el.classList.add('shake');
+  setTimeout(()=>el.classList.remove('shake'), 400);
+}
+
+// ── TOAST ──────────────────────────────────────────────────────────────────
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'), 2200);
+}
+
+// ── SERVICE WORKER ─────────────────────────────────────────────────────────
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+
+// ── INIT ───────────────────────────────────────────────────────────────────
+configLoadPromise = loadServerConfig();
+initAuth();
+</script>
+</body>
+</html>

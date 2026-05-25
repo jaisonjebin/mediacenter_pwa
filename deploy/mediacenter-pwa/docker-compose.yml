@@ -1,0 +1,19 @@
+# Run from this directory:
+#   docker compose up -d --build
+#
+# Copy this folder to ~/docker/compose/mediacenter-pwa (see setup.sh)
+
+services:
+  mediacenter-pwa:
+    build:
+      context: /mnt/storage/workspace/mediacenter_pwa
+      dockerfile: Dockerfile
+    image: mediacenter-pwa:latest
+    container_name: mediacenter-pwa
+    ports:
+      - "8888:8888"
+    volumes:
+      - ./data:/data
+    environment:
+      DB_PATH: /data/mediacenter.db
+    restart: unless-stopped
